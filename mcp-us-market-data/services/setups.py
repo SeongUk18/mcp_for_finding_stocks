@@ -1,12 +1,14 @@
 """
-셋업 스캔 — 백테스트로 표본 내·외 모두 기대값이 양수였던 진입 유형만 고정 종목군에서 찾는다.
+셋업 스캔 — 백테스트로 기대값이 양수였던 진입 유형만 찾는다.
 
-근거 (2026-11 조사, 대형·유동성 상위 고정 종목군 약 4년, 최근 30%를 표본 외로 분리, 비용 차감):
+국장 (2026-12 전 종목 재검증: 2,484종목, 신호 2024-12~2026-11, 20일 평균 거래대금 5억↑·1,000원↑, 비용 0.45% 차감):
   신호는 t일 종가로 계산하고 진입은 t+1일. 청산은 손절 1.5 ATR · 목표 3 ATR · 5거래일.
-  - dip (상승 추세 중 급락 뒤 추가 눌림): 두 시장, 표본 내·외, 지수 국면 상·하 모두 플러스였던 유일한 유형
-  - high_pullback (신고가권 정배열 종목의 음봉 눌림): 지수가 20일선 위일 때만 유효
-  - breakout_pullback (52주 신고가 돌파 뒤 눌림): 국장에서만 확인, 지수가 20일선 위일 때만 유효
-  같은 조사에서 당일 급등 추격·급등 다음 날 진입·상대강도 단독·거래량 빌드업은 우위가 없었다.
+  - dip (상승 추세 중 급락 뒤 추가 눌림): +0.23%/거래(4,979건, 표본 내 +0.36 · 표본 외 +0.16, 지수 국면 상·하 모두 플러스).
+    같은 기간 조건 없이 매일 산 기준선은 -0.53%. 약한 우위다(t 1.4).
+  - high_pullback(-0.30%)·breakout_pullback(-0.10%)은 대형주 90개에서만 플러스였고 전 종목에서는 손실이라 국장에서 뺐다.
+  같은 재검증에서 급등 다음 날 추격(-1.06%)·급등 감시 종목 시가 매수(-1.62%)는 분명한 손실이었다.
+  분봉(장중 진입)·수급·공시 연구 결과는 research/out/ 에 있다. 공시 이벤트 후보는 services/events.py.
+미장: 2026-11 대형·유동성 상위 고정 종목군 약 4년 조사 값 그대로다(전 종목 재검증은 아직 안 했다).
 
 조건 수치는 조사 때 쓴 값 그대로다. 바꾸려면 다시 백테스트해서 표본 외까지 확인해야 한다.
 이 파일은 mcp-market-data와 mcp-us-market-data에 같은 내용으로 들어 있다.
@@ -23,13 +25,8 @@ TARGET_ATR = 3.0
 MAX_HOLD_DAYS = 5
 MIN_BARS = 130
 
+# 미장 스캔 기본 종목군. 국장은 전 종목(tools/refresh_universe.py)을 본다.
 UNIVERSE = {
-    "kr": """005930 000660 373220 207940 005380 000270 068270 105560 055550 035420 035720 012330 005490 051910 006400
-028260 086790 066570 003550 034730 015760 032830 009150 033780 017670 030200 010130 011200 009540 329180 010140
-042660 012450 047810 064350 079550 034020 003490 096770 010950 018260 316140 024110 138040 000810 090430 051900
-036570 259960 251270 352820 011170 009830 000720 028050 267260 010120 298040 042700 247540 086520 196170 028300
-066970 277810 403870 058470 145020 214150 035900 041510 263750 293490 112040 039030 240810 036930 000100 128940
-302440 326030 006800 071050 016360 039490 161390 004020 180640 036460 294870""".split(),
     "us": """AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD NFLX CRM ORCL ADBE INTC QCOM MU AMAT LRCX KLAC TXN CSCO IBM NOW
 PANW CRWD SNOW PLTR NET DDOG SHOP UBER ABNB COIN PYPL JPM BAC GS MS WFC C V MA AXP UNH LLY JNJ PFE MRK ABBV TMO ISRG
 XOM CVX COP SLB CAT DE BA GE HON LMT RTX UPS FDX WMT COST HD LOW TGT NKE SBUX MCD DIS CMCSA T VZ KO PEP PG MRVL ANET
@@ -48,25 +45,9 @@ SETUPS: dict[str, dict[str, dict[str, Any]]] = {
             "label": "상승 추세 중 급락 뒤 추가 눌림",
             "conditions": [_c("ret_5d", "<=", -8), _c("close_vs_ma60", ">=", 0)],
             "entry_atr": 0.5, "needs_regime_up": False,
-            "backtest": {"trades": 391, "win_rate_pct": 55, "avg_return_pct": 0.66,
-                         "in_sample_avg": 0.57, "out_of_sample_avg": 0.73, "baseline_avg": 0.14},
-        },
-        "high_pullback": {
-            "label": "신고가권 정배열 종목의 음봉 눌림",
-            "conditions": [_c("pct_from_52w_high", "between", [-8, -1]), _c("ma_aligned", "==", 1),
-                           _c("ret_1d", "<", 0), _c("close_vs_ma20", ">", 0)],
-            "entry_atr": None, "needs_regime_up": True,
-            "backtest": {"trades": 2311, "win_rate_pct": 47, "avg_return_pct": 0.43,
-                         "in_sample_avg": 0.43, "out_of_sample_avg": 0.45, "baseline_avg": 0.06,
-                         "regime_up_avg": 0.88, "regime_down_avg": -0.78},
-        },
-        "breakout_pullback": {
-            "label": "52주 신고가 돌파 뒤 눌림",
-            "conditions": [_c("new_high", "==", 1), _c("volume_ratio_avg20", ">=", 1.5)],
-            "entry_atr": 0.5, "needs_regime_up": True,
-            "backtest": {"trades": 734, "win_rate_pct": 47, "avg_return_pct": 0.81,
-                         "in_sample_avg": 0.66, "out_of_sample_avg": 1.05, "baseline_avg": 0.14,
-                         "regime_up_avg": 1.19, "regime_down_avg": -0.61},
+            "backtest": {"trades": 4979, "win_rate_pct": 46, "avg_return_pct": 0.23,
+                         "in_sample_avg": 0.36, "out_of_sample_avg": 0.16, "baseline_avg": -0.53,
+                         "regime_up_avg": 0.30, "regime_down_avg": 0.15, "scope": "전 종목 2024-12~2026-11"},
         },
     },
     "us": {
@@ -119,8 +100,13 @@ def scan(
     regime_by_ticker: dict[str, dict[str, Any]],
     names: dict[str, str] | None = None,
     price_digits: int = 0,
+    min_trade_value: float | None = None,
+    min_price: float | None = None,
 ) -> list[dict[str, Any]]:
-    """종목별 최신 봉에서 셋업 조건을 확인하고, 진입·손절·목표 계획과 채점 원장용 시나리오를 붙인다."""
+    """
+    종목별 최신 봉에서 셋업 조건을 확인하고, 진입·손절·목표 계획과 채점 원장용 시나리오를 붙인다.
+    min_trade_value(20일 평균 거래대금)·min_price(종가)에 못 미치는 종목은 건너뛴다.
+    """
     names = names or {}
     out: list[dict[str, Any]] = []
 
@@ -136,6 +122,9 @@ def scan(
         f, last = feats[-1], bars[-1]
         atr = f.get("atr")
         if not atr:
+            continue
+        tv20 = sum(float(b["close"]) * float(b.get("volume") or 0) for b in bars[-20:]) / 20
+        if (min_trade_value and tv20 < min_trade_value) or (min_price and float(last["close"]) < min_price):
             continue
         regime = regime_by_ticker.get(ticker) or {}
         for key, spec in SETUPS[market].items():
@@ -171,6 +160,7 @@ def scan(
                     "ret_1d", "ret_5d", "ret_20d", "rs_20d", "volume_ratio_avg20", "close_vs_ma5", "close_vs_ma20",
                     "close_vs_ma60", "ma_aligned", "pct_from_52w_high", "atr_pct", "rsi14")},
                 "trade_value": f.get("trade_value"),
+                "trade_value_avg20": round(tv20),
             })
     out.sort(key=lambda m: (not m["regime_ok"], -(m["trade_value"] or 0)))
     return out

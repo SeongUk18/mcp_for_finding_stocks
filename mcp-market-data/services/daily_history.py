@@ -18,8 +18,8 @@ from services import kis_api as kis
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE_DIR = os.path.join(_HERE, ".cache", "daily")
 
-# 시간외 단일가(16:00~18:00)까지 끝나야 당일 일봉이 확정된다
-DAY_FINAL_HOUR = 18
+# 2026-09-14부터 애프터마켓(16:00~20:00)이 생겨 한투 일봉 종가가 20:00 가격이다. 20시 이후에야 당일 봉이 확정된다
+DAY_FINAL_HOUR = 20
 # 장중에 받은 당일 봉을 다시 쓰는 시간
 PARTIAL_TTL = timedelta(minutes=10)
 # 분할·병합 감지용으로 다시 받아 대조하는 구간
@@ -102,7 +102,12 @@ def get_history(
             tail_start = max(cache["covered_from"], _shift(cache["covered_to"], -REVALIDATE_DAYS))
             tail = fetch(code, tail_start, today, index)
             calls += 1
-            if any(b["date"] in bars and bars[b["date"]]["close"] != b["close"] for b in tail):
+            # 마감 확정(DAY_FINAL_HOUR) 전에 받은 그날 봉은 잠정치라 값이 바뀌는 게 정상이다. 대조에서 뺀다.
+            # (빼지 않으면 15:30 종가와 20:00 시간외 종가 차이를 수정주가 변경으로 오인해 전 구간을 다시 받는다)
+            fetched = datetime.fromisoformat(cache["fetched_at"])
+            partial_from = _ymd(fetched) if fetched.hour < DAY_FINAL_HOUR else _shift(_ymd(fetched), 1)
+            if any(b["date"] in bars and b["date"] < partial_from and bars[b["date"]]["close"] != b["close"]
+                   for b in tail):
                 bars, cache = {}, None
             else:
                 bars.update({b["date"]: b for b in tail})

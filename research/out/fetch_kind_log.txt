@@ -1,0 +1,28 @@
+2024-05: total=13363 parsed=13142 unique=13142 pages=134
+2024-06: total=10087 parsed=10019 unique=10019 pages=101
+2024-07: total=11969 parsed=11900 unique=11900 pages=120
+2024-08: total=13719 parsed=13502 unique=13502 pages=138
+2024-09: total=8815 parsed=8738 unique=8738 pages=89
+2024-10: total=10024 parsed=9934 unique=9934 pages=101
+  retry 2024-11-01 32 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/details.do'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429
+  retry 2024-11-01 32 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/details.do'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429
+  retry 2024-11-01 32 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/details.do'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429
+  retry 2024-11-01 32 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/details.do'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429
+  retry 2024-11-01 32 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/details.do'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429
+  retry 2024-11-01 32 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/details.do'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429
+Traceback (most recent call last):
+  File "C:\Users\adult\Desktop\mcp_for_finding_stocks\research\fetch_kind_times.py", line 90, in <module>
+    print("done", total_req)
+    ^^^^^^
+  File "C:\Users\adult\Desktop\mcp_for_finding_stocks\research\fetch_kind_times.py", line 77, in main
+    total = int(TOTAL.search(first).group(1).replace(",", "")) if TOTAL.search(first) else 0
+                      ^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\adult\Desktop\mcp_for_finding_stocks\research\fetch_kind_times.py", line 48, in post
+    raise RuntimeError(f"KIND failed {f} p{page}")
+RuntimeError: KIND failed 2024-11-01 p32

@@ -1,0 +1,6 @@
+  retry 2026-11-01 1 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/ wait 120
+  retry 2026-11-01 1 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/ wait 240
+  retry 2026-11-01 1 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/ wait 360
+  retry 2026-11-01 1 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/ wait 480
+  retry 2026-11-01 1 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/ wait 600
+  retry 2026-11-01 1 Client error '429 Too Many Requests' for url 'https://kind.krx.co.kr/disclosure/ wait 720

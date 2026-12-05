@@ -14,6 +14,7 @@ Tools:
 모든 도구는 수치와 원문만 반환한다. 호재/악재 판단은 LLM이 한다.
 """
 import json
+import os
 import re
 import sys
 from datetime import datetime, timedelta
@@ -24,6 +25,8 @@ from mcp.server.fastmcp import FastMCP
 from services import backtest
 from services import dart_api as dart
 from services import daily_history
+from services import events
+from services import rules_file
 from services import investor_daily
 from services import kis_api as kis
 from services import krx_master
@@ -833,27 +836,86 @@ def backtest_kr_rule(
     return _dump(result)
 
 
+SCAN_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "scan_kr.json")
+SCAN_STALE_HOURS = 30
+
+
+def _active_rules_summary(scan: dict[str, Any]) -> dict[str, Any]:
+    """지금 켜져 있는 픽 규칙. 규칙 파일(rules/kr-active.json)은 주간 리뷰가 고친다."""
+    rules = rules_file.load()
+    builtin = {k: {"enabled": v.get("enabled", True), "label": v.get("label"), "how": v.get("how"),
+                   "evidence": v.get("evidence")} for k, v in rules["builtin"].items()}
+    return {"rules_file": rules_file.RULES_PATH, "updated": rules.get("_갱신"), "load_error": rules.get("load_error"),
+            "builtin": builtin, "research_rules": scan.get("research_rules", []),
+            "research_errors": scan.get("research_errors", []),
+            "note": "research_rules는 주간 연구가 찾은 지표 조건 규칙입니다. 다음 거래일 시가 진입, exit의 보유일 마지막 날 종가 청산, 손절·목표 없음."}
+
+
+def _scan_kr_from_cache(include_regime_blocked: bool) -> str:
+    """
+    전 종목 스캔 결과 파일을 읽는다. 파일은 예약 작업(tools/refresh_universe.py)이 장 마감 뒤에 만든다.
+    도구가 2,500종목 일봉을 직접 받으면 수십 분이 걸려 호출 제한 시간을 넘기기 때문이다.
+    """
+    try:
+        with open(SCAN_CACHE, encoding="utf-8") as fp:
+            scan = json.load(fp)
+    except (OSError, ValueError) as e:
+        return _err(f"전 종목 스캔 파일을 읽지 못했습니다 ({type(e).__name__}). "
+                    "예약 작업 PickbotKrRefresh가 돌았는지 확인이 필요합니다.")
+    generated = datetime.fromisoformat(scan["generated_at"])
+    age_h = (datetime.now() - generated).total_seconds() / 3600
+    matches = scan["matches"]
+    blocked = [m for m in matches if not m["regime_ok"]]
+    if not include_regime_blocked:
+        matches = [m for m in matches if m["regime_ok"]]
+    payload: dict[str, Any] = {
+        "source": "전 종목 스캔 파일 (예약 작업이 장 마감 뒤 생성)",
+        "generated_at": scan["generated_at"],
+        "signal_date": scan["signal_date"],
+        "universe_size": scan["universe_size"],
+        "loaded": scan["loaded"],
+        "filters": scan["filters"],
+        "regime": scan["regime"],
+        "active_rules": _active_rules_summary(scan),
+        "matched": len(matches),
+        "regime_blocked": len(blocked),
+        "matches": matches,
+    }
+    try:
+        payload["disclosure_events"] = events.buyback_candidates(str(scan["signal_date"]))
+    except Exception as e:
+        payload["disclosure_events"] = {"error": f"공시 이벤트 조회 실패: {type(e).__name__}: {e}"}
+    if age_h > SCAN_STALE_HOURS:
+        payload["warning"] = (f"스캔 파일이 {age_h:.0f}시간 전 것입니다. 예약 작업이 실패했을 수 있으니 "
+                              "signal_date를 확인하고 리포트에 적으세요.")
+    return _dump(payload)
+
+
 @mcp.tool()
 def scan_kr_setups(tickers: list[str] | None = None, include_regime_blocked: bool = False) -> str:
     """
-    백테스트로 검증된 진입 유형(셋업)에 지금 해당하는 국내 종목을 찾습니다. 후보 발굴의 1순위 채널입니다.
+    데이터로 기대값이 플러스로 확인된 국내 매수 후보를 찾습니다. 후보 발굴의 1순위 채널입니다.
 
-    - tickers: 비우면 고정 종목군(대형·유동성 상위 약 90개)을 봅니다. 다른 종목을 넣을 수도 있지만
-      백테스트는 고정 종목군에서만 했으니, 그 밖의 종목 결과는 검증 범위 밖이라고 밝히세요
+    - tickers: 비우면 전 종목(보통주 약 2,500개, 20일 평균 거래대금 5억↑·1,000원↑) 스캔 결과를 돌려줍니다.
+      결과는 예약 작업이 장 마감 뒤(15:35, 20:05)에 만든 파일에서 읽습니다. 종목을 넣으면 그 종목만 즉석 확인합니다
     - include_regime_blocked: True면 지수 국면 때문에 막힌 셋업(regime_ok=false)도 함께 반환
 
-    셋업 3가지 (신호는 마지막 완결 일봉 종가 기준, 진입은 그다음 거래일):
-      dip               — 60일선 위 종목이 5일간 -8% 이상 급락. 종가 - ATR 0.5배 지정가. 지수 국면 무관
-      high_pullback     — 52주 고점 -8~-1%, 정배열, 20일선 위에서 음봉. 다음 날 시가 진입. 지수 20일선 위일 때만
-      breakout_pullback — 거래량 1.5배 이상으로 52주 신고가 마감. 종가 - ATR 0.5배 지정가. 지수 20일선 위일 때만
-    청산은 공통으로 손절 ATR 1.5배 · 목표 ATR 3배 · 최대 5거래일(5일째 종가 청산)입니다.
+    어떤 유형이 켜져 있는지는 규칙 파일(stock-reports/rules/kr-active.json)이 정하고, 주간 리뷰가 매주 갱신합니다.
+    응답의 active_rules에 지금 켜진 유형과 근거(evidence)가 있습니다.
 
+    1) matches — 신호는 마지막 완결 일봉 종가 기준, 진입은 그다음 거래일
+      dip(내장) — 60일선 위 종목이 5일간 -8% 이상 급락. 종가 - ATR 0.5배 지정가, 손절 ATR 1.5배 · 목표 ATR 3배 · 최대 5거래일
+      그 밖의 setup 값 — 주간 연구가 찾은 규칙(active_rules.research_rules). 다음 거래일 시가 진입, 정해진 보유일 마지막 날 종가 청산
+    2) disclosure_events — 직접 자사주 취득결정 공시 + 직전 종가가 20일선 아래(기준은 규칙 파일). 다음 거래일 시가, 최대 3거래일
+
+    급등 추격(급등 다음 날 시가·장중 돌파 매수)은 전 종목·분봉 검증에서 모두 비용 후 손실이라 여기 없습니다.
     각 항목의 ledger_scenario는 리포트의 pickbot-ledger 블록 scenarios에 그대로 넣는 값입니다.
-    setups.backtest는 약 4년 백테스트의 거래당 평균 수익률(비용 차감)입니다. 과거 성과는 미래를 보장하지 않고,
-    지금 살아 있는 대형주만 본 값이라 생존 편향이 있습니다.
+    과거 성과는 미래를 보장하지 않고, 상장폐지 종목이 빠진 생존 편향이 있습니다.
     signal_date가 오늘이 아니면 장중이거나 휴장이라 직전 거래일 신호라는 뜻입니다.
     """
-    codes = [t.strip() for t in (tickers or setups.UNIVERSE["kr"]) if t and t.strip()]
+    if not tickers:
+        return _scan_kr_from_cache(include_regime_blocked)
+    codes = [t.strip() for t in tickers if t and t.strip()]
     now = datetime.now()
     end, start = now.strftime("%Y%m%d"), (now - timedelta(days=450)).strftime("%Y%m%d")
     errors: dict[str, str] = {}

@@ -1,0 +1,15 @@
+targets 7867 {'contract': 0, 'prelim': 4956, 'pl_change': 2911}
+calls 500
+calls 1000
+calls 1500
+calls 2000
+calls 2500
+calls 3000
+calls 3500
+calls 4000
+calls 4500
+calls 5000
+calls 5500
+calls 6000
+call cap reached
+calls 6000 parsed 7635
