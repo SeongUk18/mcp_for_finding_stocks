@@ -24,6 +24,7 @@ DAY_FINAL_HOUR = 20
 PARTIAL_TTL = timedelta(minutes=10)
 # 분할·병합 감지용으로 다시 받아 대조하는 구간
 REVALIDATE_DAYS = 14
+RECENT_REVISION_DAYS = 5   # 캐시 받은 날 기준 이 기간(달력일) 안의 봉은 값이 바뀌어도 수정주가로 보지 않는다
 # 상장일·휴장 때문에 요청 시작일과 첫 봉 사이가 이보다 벌어지면 이력 부족으로 본다
 INSUFFICIENT_SLACK_DAYS = 7
 
@@ -104,8 +105,10 @@ def get_history(
             calls += 1
             # 마감 확정(DAY_FINAL_HOUR) 전에 받은 그날 봉은 잠정치라 값이 바뀌는 게 정상이다. 대조에서 뺀다.
             # (빼지 않으면 15:30 종가와 20:00 시간외 종가 차이를 수정주가 변경으로 오인해 전 구간을 다시 받는다)
+            # 한투는 확정 뒤에도 최근 며칠 종가를 고쳐 준다(12/4 종가가 토요일과 월요일에 다르게 옴).
+            # 수정주가 변경이면 과거 봉이 전부 바뀌므로, 최근 RECENT_REVISION_DAYS일은 대조하지 않고 덮어쓴다.
             fetched = datetime.fromisoformat(cache["fetched_at"])
-            partial_from = _ymd(fetched) if fetched.hour < DAY_FINAL_HOUR else _shift(_ymd(fetched), 1)
+            partial_from = _shift(_ymd(fetched), -RECENT_REVISION_DAYS)
             if any(b["date"] in bars and b["date"] < partial_from and bars[b["date"]]["close"] != b["close"]
                    for b in tail):
                 bars, cache = {}, None
