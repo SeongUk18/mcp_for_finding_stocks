@@ -851,6 +851,22 @@ def _active_rules_summary(scan: dict[str, Any]) -> dict[str, Any]:
             "note": "research_rules는 주간 연구가 찾은 지표 조건 규칙입니다. 다음 거래일 시가 진입, exit의 보유일 마지막 날 종가 청산, 손절·목표 없음."}
 
 
+def _drop_disabled(matches: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """
+    규칙 파일에서 꺼진 내장 유형(builtin.<id>.enabled=false) 후보를 뺀다.
+    스캔 파일은 금요일 저녁에 만들어지고 규칙 파일은 일요일 주간 리뷰가 고치므로,
+    읽는 시점에 다시 걸러야 월요일 장전이 꺼진 유형을 픽으로 내지 않는다.
+    """
+    builtin = rules_file.load()["builtin"]
+    kept, dropped = [], {}
+    for m in matches:
+        if (builtin.get(m.get("setup")) or {}).get("enabled", True):
+            kept.append(m)
+        else:
+            dropped[m["setup"]] = dropped.get(m["setup"], 0) + 1
+    return kept, dropped
+
+
 def _scan_kr_from_cache(include_regime_blocked: bool) -> str:
     """
     전 종목 스캔 결과 파일을 읽는다. 파일은 예약 작업(tools/refresh_universe.py)이 장 마감 뒤에 만든다.
@@ -864,7 +880,7 @@ def _scan_kr_from_cache(include_regime_blocked: bool) -> str:
                     "예약 작업 PickbotKrRefresh가 돌았는지 확인이 필요합니다.")
     generated = datetime.fromisoformat(scan["generated_at"])
     age_h = (datetime.now() - generated).total_seconds() / 3600
-    matches = scan["matches"]
+    matches, disabled = _drop_disabled(scan["matches"])
     blocked = [m for m in matches if not m["regime_ok"]]
     if not include_regime_blocked:
         matches = [m for m in matches if m["regime_ok"]]
@@ -881,6 +897,11 @@ def _scan_kr_from_cache(include_regime_blocked: bool) -> str:
         "regime_blocked": len(blocked),
         "matches": matches,
     }
+    if disabled:
+        payload["disabled_dropped"] = {
+            "counts": disabled,
+            "note": "스캔 파일을 만든 뒤 규칙 파일에서 꺼진 유형이라 후보에서 뺐습니다.",
+        }
     try:
         payload["disclosure_events"] = events.buyback_candidates(str(scan["signal_date"]))
     except Exception as e:
@@ -951,6 +972,7 @@ def scan_kr_setups(tickers: list[str] | None = None, include_regime_blocked: boo
         {t: regimes.get(m, {}) for t, m in markets.items()},
         names=names, price_digits=0,
     )
+    matches, _ = _drop_disabled(matches)
     blocked = [m for m in matches if not m["regime_ok"]]
     if not include_regime_blocked:
         matches = [m for m in matches if m["regime_ok"]]
